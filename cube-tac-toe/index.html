@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Cube Tac Toe</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #1a1d24; color: #eee; user-select: none; -webkit-user-select: none; }
+#app { display: flex; flex-direction: column; height: 100vh; }
+#status { padding: 10px 16px; background: #2a2d34; border-bottom: 1px solid #3d414b; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+#status .badge { width: 32px; height: 32px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 16px; background: #3b3f4a; flex-shrink: 0; }
+#status .badge.x { background: #ff2e44; color: white; }
+#status .badge.o { background: #2a8cff; color: white; }
+#status .msg { font-size: 16px; flex: 1; min-width: 0; }
+#status .legend { font-size: 12px; opacity: 0.65; }
+.x-color { color: #ff5566; font-weight: 700; }
+.o-color { color: #4dabff; font-weight: 700; }
+#main { flex: 1; display: flex; min-height: 0; }
+#canvas-wrap { flex: 1; position: relative; min-width: 0; touch-action: none; }
+#controls { width: 230px; padding: 14px; background: #21242c; border-left: 1px solid #3d414b; overflow-y: auto; flex-shrink: 0; }
+#controls h3 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.55; margin-bottom: 7px; }
+.btn-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-bottom: 14px; }
+.btn-grid button { background: #3b3f4a; color: #eee; border: 1px solid #4f5460; padding: 9px 0; border-radius: 4px; font-size: 14px; font-family: inherit; cursor: pointer; transition: background 0.1s; }
+.btn-grid button:disabled { opacity: 0.32; cursor: not-allowed; }
+.btn-grid button:not(:disabled):hover { background: #4f5460; }
+.btn-grid button:not(:disabled):active { background: #5a606e; }
+#footer { padding: 8px 16px; background: #2a2d34; border-top: 1px solid #3d414b; display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 12px; }
+#footer .rules { opacity: 0.7; flex: 1; min-width: 0; }
+#new-game { background: #c92a2a; color: white; border: 0; padding: 7px 14px; border-radius: 4px; cursor: pointer; font-size: 13px; font-family: inherit; font-weight: 500; flex-shrink: 0; }
+#new-game:hover { background: #d53b3b; }
+@media (max-width: 720px) {
+  #main { flex-direction: column; }
+  #controls { width: 100%; max-height: 240px; border-left: 0; border-top: 1px solid #3d414b; }
+}
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="app">
+  <div id="status">
+    <span id="badge" class="badge x">X</span>
+    <span id="msg" class="msg">Your turn — click an empty sticker</span>
+    <span class="legend">You = <span class="x-color">X</span> &nbsp;·&nbsp; AI = <span class="o-color">O</span></span>
+  </div>
+  <div id="main">
+    <div id="canvas-wrap"></div>
+    <div id="controls">
+      <h3>Up / Down</h3>
+      <div class="btn-grid" id="udBtns"></div>
+      <h3>Left / Right</h3>
+      <div class="btn-grid" id="lrBtns"></div>
+      <h3>Front / Back</h3>
+      <div class="btn-grid" id="fbBtns"></div>
+      <h3>Middle Slices</h3>
+      <div class="btn-grid" id="midBtns"></div>
+    </div>
+  </div>
+  <div id="footer">
+    <span class="rules">Click any empty sticker to place X, then choose a cube move. Three in a row on a single face wins. Drag the cube to inspect all sides.</span>
+    <button id="new-game">New Game</button>
+  </div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// ---------- Logical cube model ----------
+
+const FACE_INFO = [
+  { name: 'U', normal: [0, 1, 0],  rowDir: [0, 0, 1],  colDir: [1, 0, 0] },
+  { name: 'D', normal: [0, -1, 0], rowDir: [0, 0, -1], colDir: [1, 0, 0] },
+  { name: 'L', normal: [-1, 0, 0], rowDir: [0, -1, 0], colDir: [0, 0, 1] },
+  { name: 'R', normal: [1, 0, 0],  rowDir: [0, -1, 0], colDir: [0, 0, -1] },
+  { name: 'F', normal: [0, 0, 1],  rowDir: [0, -1, 0], colDir: [1, 0, 0] },
+  { name: 'B', normal: [0, 0, -1], rowDir: [0, -1, 0], colDir: [-1, 0, 0] },
+];
+
+const STICKERS = [];
+for (let f = 0; f < 6; f++) {
+  const { normal, rowDir, colDir } = FACE_INFO[f];
+  for (let row = 0; row < 3; row++) {
+    for (let col = 0; col < 3; col++) {
+      const cubiePos = [
+        normal[0] + (row - 1) * rowDir[0] + (col - 1) * colDir[0],
+        normal[1] + (row - 1) * rowDir[1] + (col - 1) * colDir[1],
+        normal[2] + (row - 1) * rowDir[2] + (col - 1) * colDir[2],
+      ];
+      STICKERS.push({ idx: f * 9 + row * 3 + col, face: f, row, col, cubiePos, normal: [...normal] });
+    }
+  }
+}
+
+function key(pos, normal) {
+  return pos[0] + ',' + pos[1] + ',' + pos[2] + '|' + normal[0] + ',' + normal[1] + ',' + normal[2];
+}
+const STICKER_LOOKUP = new Map();
+for (const s of STICKERS) STICKER_LOOKUP.set(key(s.cubiePos, s.normal), s.idx);
+
+function rotateVec(v, axis, angle) {
+  const c = Math.cos(angle), s = Math.sin(angle);
+  const [x, y, z] = v;
+  if (axis === 'x') return [x, y * c - z * s, y * s + z * c];
+  if (axis === 'y') return [x * c + z * s, y, -x * s + z * c];
+  return [x * c - y * s, x * s + y * c, z];
+}
+function roundVec(v) { return [Math.round(v[0]), Math.round(v[1]), Math.round(v[2])]; }
+
+const MOVES = {
+  U:  { axis: 'y', layer: +1, angle: -Math.PI/2 },
+  Up: { axis: 'y', layer: +1, angle: +Math.PI/2 },
+  U2: { axis: 'y', layer: +1, angle: -Math.PI },
+  D:  { axis: 'y', layer: -1, angle: +Math.PI/2 },
+  Dp: { axis: 'y', layer: -1, angle: -Math.PI/2 },
+  D2: { axis: 'y', layer: -1, angle: +Math.PI },
+  L:  { axis: 'x', layer: -1, angle: +Math.PI/2 },
+  Lp: { axis: 'x', layer: -1, angle: -Math.PI/2 },
+  L2: { axis: 'x', layer: -1, angle: +Math.PI },
+  R:  { axis: 'x', layer: +1, angle: -Math.PI/2 },
+  Rp: { axis: 'x', layer: +1, angle: +Math.PI/2 },
+  R2: { axis: 'x', layer: +1, angle: -Math.PI },
+  F:  { axis: 'z', layer: +1, angle: -Math.PI/2 },
+  Fp: { axis: 'z', layer: +1, angle: +Math.PI/2 },
+  F2: { axis: 'z', layer: +1, angle: -Math.PI },
+  B:  { axis: 'z', layer: -1, angle: +Math.PI/2 },
+  Bp: { axis: 'z', layer: -1, angle: -Math.PI/2 },
+  B2: { axis: 'z', layer: -1, angle: +Math.PI },
+  M:  { axis: 'x', layer: 0, angle: +Math.PI/2 },
+  Mp: { axis: 'x', layer: 0, angle: -Math.PI/2 },
+  M2: { axis: 'x', layer: 0, angle: +Math.PI },
+  E:  { axis: 'y', layer: 0, angle: +Math.PI/2 },
+  Ep: { axis: 'y', layer: 0, angle: -Math.PI/2 },
+  E2: { axis: 'y', layer: 0, angle: +Math.PI },
+  S:  { axis: 'z', layer: 0, angle: -Math.PI/2 },
+  Sp: { axis: 'z', layer: 0, angle: +Math.PI/2 },
+  S2: { axis: 'z', layer: 0, angle: -Math.PI },
+};
+
+function generatePerm(move) {
+  const axisIdx = move.axis === 'x' ? 0 : move.axis === 'y' ? 1 : 2;
+  const perm = new Array(54);
+  for (const s of STICKERS) {
+    if (s.cubiePos[axisIdx] === move.layer) {
+      const newPos = roundVec(rotateVec(s.cubiePos, move.axis, move.angle));
+      const newNormal = roundVec(rotateVec(s.normal, move.axis, move.angle));
+      const newIdx = STICKER_LOOKUP.get(key(newPos, newNormal));
+      perm[s.idx] = newIdx === undefined ? s.idx : newIdx;
+    } else {
+      perm[s.idx] = s.idx;
+    }
+  }
+  return perm;
+}
+const PERMS = {};
+for (const [name, move] of Object.entries(MOVES)) PERMS[name] = generatePerm(move);
+
+function applyPerm(arr, perm) {
+  const out = new Array(arr.length).fill(null);
+  for (let i = 0; i < arr.length; i++) out[perm[i]] = arr[i];
+  return out;
+}
+
+const FACE_LINES = [
+  [0, 1, 2], [3, 4, 5], [6, 7, 8],
+  [0, 3, 6], [1, 4, 7], [2, 5, 8],
+  [0, 4, 8], [2, 4, 6],
+];
+function checkWin(marks, player) {
+  for (let f = 0; f < 6; f++) {
+    for (const line of FACE_LINES) {
+      const idxs = line.map(li => f * 9 + li);
+      if (idxs.every(i => marks[i] === player)) return idxs;
+    }
+  }
+  return null;
+}
+
+// ---------- AI (2-ply lookahead) ----------
+
+const NMARKS = 54;
+const MOVE_NAMES = Object.keys(MOVES);
+const NMOVES = MOVE_NAMES.length;
+const PERM_ARRS = MOVE_NAMES.map(n => Int8Array.from(PERMS[n]));
+const LINE_TRIPLES = new Int16Array(48 * 3);
+{
+  let li = 0;
+  for (let f = 0; f < 6; f++) {
+    for (const line of FACE_LINES) {
+      LINE_TRIPLES[li++] = f * 9 + line[0];
+      LINE_TRIPLES[li++] = f * 9 + line[1];
+      LINE_TRIPLES[li++] = f * 9 + line[2];
+    }
+  }
+}
+
+function applyPermFast(src, perm, dst) {
+  dst.fill(-1);
+  for (let i = 0; i < NMARKS; i++) {
+    const v = src[i];
+    if (v !== -1) dst[perm[i]] = v;
+  }
+}
+function winFast(m, player) {
+  for (let i = 0; i < LINE_TRIPLES.length; i += 3) {
+    if (m[LINE_TRIPLES[i]] === player && m[LINE_TRIPLES[i+1]] === player && m[LINE_TRIPLES[i+2]] === player) return true;
+  }
+  return false;
+}
+
+function chooseAIMove() {
+  const m = new Int8Array(NMARKS);
+  for (let i = 0; i < NMARKS; i++) m[i] = marks[i] === 'X' ? 0 : marks[i] === 'O' ? 1 : -1;
+  const empty = [];
+  for (let i = 0; i < NMARKS; i++) if (m[i] === -1) empty.push(i);
+  const after1 = new Int8Array(NMARKS);
+  const after2 = new Int8Array(NMARKS);
+
+  // Tier 1: any (place, move) that wins immediately
+  for (const s of empty) {
+    m[s] = 1;
+    for (let mi = 0; mi < NMOVES; mi++) {
+      applyPermFast(m, PERM_ARRS[mi], after1);
+      if (winFast(after1, 1)) { m[s] = -1; return { idx: s, move: MOVE_NAMES[mi] }; }
+    }
+    m[s] = -1;
+  }
+
+  // Tier 2: any (place, move) where the human has no winning reply
+  const safe = [];
+  for (const s of empty) {
+    m[s] = 1;
+    for (let mi = 0; mi < NMOVES; mi++) {
+      applyPermFast(m, PERM_ARRS[mi], after1);
+      let humanCanWin = false;
+      for (let i = 0; i < NMARKS && !humanCanWin; i++) {
+        if (after1[i] !== -1) continue;
+        after1[i] = 0;
+        for (let mi2 = 0; mi2 < NMOVES; mi2++) {
+          applyPermFast(after1, PERM_ARRS[mi2], after2);
+          if (winFast(after2, 0)) { humanCanWin = true; break; }
+        }
+        after1[i] = -1;
+      }
+      if (!humanCanWin) safe.push({ idx: s, move: MOVE_NAMES[mi] });
+    }
+    m[s] = -1;
+  }
+  if (safe.length > 0) return safe[(Math.random() * safe.length) | 0];
+
+  // Tier 3: random
+  return { idx: empty[(Math.random() * empty.length) | 0], move: MOVE_NAMES[(Math.random() * NMOVES) | 0] };
+}
+
+// ---------- Three.js scene ----------
+
+const wrap = document.getElementById('canvas-wrap');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x161922);
+
+const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+camera.position.set(5.4, 5.0, 6.8);
+camera.lookAt(0, 0, 0);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+wrap.appendChild(renderer.domElement);
+
+const orbit = new OrbitControls(camera, renderer.domElement);
+orbit.enableDamping = true;
+orbit.dampingFactor = 0.12;
+orbit.enableZoom = false;
+orbit.enablePan = false;
+orbit.target.set(0, 0, 0);
+orbit.rotateSpeed = 0.95;
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+const dirLight = new THREE.DirectionalLight(0xffffff, 0.85);
+dirLight.position.set(6, 10, 8);
+scene.add(dirLight);
+const dirLight2 = new THREE.DirectionalLight(0xffffff, 0.32);
+dirLight2.position.set(-7, -4, -5);
+scene.add(dirLight2);
+
+const cubieGroup = new THREE.Group();
+scene.add(cubieGroup);
+
+const SPACING = 1.04;
+const CUBIE_SIZE = 1.0;
+const STICKER_SIZE = 0.88;
+const STICKER_OFFSET = 0.502;
+const CUBE_BOUND_RADIUS = 2.85;
+
+const cubieMaterial = new THREE.MeshStandardMaterial({ color: 0x0a0a0c, roughness: 0.65, metalness: 0.05 });
+const stickerMaterial = new THREE.MeshStandardMaterial({ color: 0xf3f3f3, roughness: 0.45, metalness: 0.0 });
+
+const cubieGeom = new THREE.BoxGeometry(CUBIE_SIZE, CUBIE_SIZE, CUBIE_SIZE);
+const stickerGeom = new THREE.PlaneGeometry(STICKER_SIZE, STICKER_SIZE);
+
+const cubies = [];
+const allStickerMeshes = [];
+
+for (let cx = -1; cx <= 1; cx++) {
+  for (let cy = -1; cy <= 1; cy++) {
+    for (let cz = -1; cz <= 1; cz++) {
+      const mesh = new THREE.Mesh(cubieGeom, cubieMaterial);
+      mesh.position.set(cx * SPACING, cy * SPACING, cz * SPACING);
+      cubieGroup.add(mesh);
+      cubies.push({ mesh, originalPos: [cx, cy, cz] });
+
+      const dirs = [
+        { dir: [0, 1, 0],  active: cy === 1 },
+        { dir: [0, -1, 0], active: cy === -1 },
+        { dir: [-1, 0, 0], active: cx === -1 },
+        { dir: [1, 0, 0],  active: cx === 1 },
+        { dir: [0, 0, 1],  active: cz === 1 },
+        { dir: [0, 0, -1], active: cz === -1 },
+      ];
+      for (const { dir, active } of dirs) {
+        if (!active) continue;
+        const sticker = new THREE.Mesh(stickerGeom, stickerMaterial);
+        sticker.position.set(dir[0] * STICKER_OFFSET, dir[1] * STICKER_OFFSET, dir[2] * STICKER_OFFSET);
+        if (dir[0] === 1)       sticker.rotation.y = Math.PI / 2;
+        else if (dir[0] === -1) sticker.rotation.y = -Math.PI / 2;
+        else if (dir[1] === 1)  sticker.rotation.x = -Math.PI / 2;
+        else if (dir[1] === -1) sticker.rotation.x = Math.PI / 2;
+        else if (dir[2] === -1) sticker.rotation.y = Math.PI;
+        sticker.userData.localNormal = dir;
+        mesh.add(sticker);
+        allStickerMeshes.push(sticker);
+      }
+    }
+  }
+}
+
+// ---------- Mark visuals ----------
+
+const xMaterial = new THREE.MeshBasicMaterial({ color: 0xff2e44 });
+const oMaterial = new THREE.MeshBasicMaterial({ color: 0x2a8cff, side: THREE.DoubleSide });
+const winMaterial = new THREE.MeshBasicMaterial({ color: 0x4cd964, side: THREE.DoubleSide });
+const xBarGeom = new THREE.BoxGeometry(0.62, 0.11, 0.04);
+const oRingGeom = new THREE.RingGeometry(0.21, 0.30, 32);
+const winRingGeom = new THREE.RingGeometry(0.36, 0.42, 36);
+
+function makeXMark() {
+  const grp = new THREE.Group();
+  const bar1 = new THREE.Mesh(xBarGeom, xMaterial);
+  bar1.rotation.z = Math.PI / 4;
+  grp.add(bar1);
+  const bar2 = new THREE.Mesh(xBarGeom, xMaterial);
+  bar2.rotation.z = -Math.PI / 4;
+  grp.add(bar2);
+  grp.position.z = 0.022;
+  return grp;
+}
+function makeOMark() {
+  const ring = new THREE.Mesh(oRingGeom, oMaterial);
+  ring.position.z = 0.022;
+  return ring;
+}
+function makeWinHighlight() {
+  const ring = new THREE.Mesh(winRingGeom, winMaterial);
+  ring.position.z = 0.018;
+  return ring;
+}
+
+// ---------- Game state ----------
+
+let marks = new Array(54).fill(null);
+let currentPlayer = 'X';
+let phase = 'mark';
+let gameId = 0;
+
+// ---------- UI: move buttons ----------
+
+const moveButtons = {};
+const moveLabels = { U: 'U', Up: "U'", U2: 'U2', D: 'D', Dp: "D'", D2: 'D2', L: 'L', Lp: "L'", L2: 'L2', R: 'R', Rp: "R'", R2: 'R2', F: 'F', Fp: "F'", F2: 'F2', B: 'B', Bp: "B'", B2: 'B2', M: 'M', Mp: "M'", M2: 'M2', E: 'E', Ep: "E'", E2: 'E2', S: 'S', Sp: "S'", S2: 'S2' };
+const buttonGroups = [
+  { faces: ['U', 'D'], el: 'udBtns' },
+  { faces: ['L', 'R'], el: 'lrBtns' },
+  { faces: ['F', 'B'], el: 'fbBtns' },
+  { faces: ['M', 'E', 'S'], el: 'midBtns' },
+];
+for (const grp of buttonGroups) {
+  const container = document.getElementById(grp.el);
+  for (const f of grp.faces) {
+    for (const variant of ['', 'p', '2']) {
+      const name = f + variant;
+      const btn = document.createElement('button');
+      btn.textContent = moveLabels[name];
+      btn.disabled = true;
+      btn.addEventListener('click', () => onMoveClick(name));
+      container.appendChild(btn);
+      moveButtons[name] = btn;
+    }
+  }
+}
+document.getElementById('new-game').addEventListener('click', newGame);
+
+function setMoveButtonsEnabled(enabled) {
+  for (const btn of Object.values(moveButtons)) btn.disabled = !enabled;
+}
+
+function updateStatus() {
+  const badge = document.getElementById('badge');
+  const msg = document.getElementById('msg');
+  badge.textContent = currentPlayer;
+  badge.className = 'badge ' + currentPlayer.toLowerCase();
+  if (phase === 'mark') {
+    msg.innerHTML = `Your turn (<span class="x-color">X</span>) — click an empty sticker`;
+  } else if (phase === 'rotate') {
+    msg.innerHTML = `Your turn (<span class="x-color">X</span>) — choose a rotation`;
+  } else if (phase === 'animating') {
+    msg.textContent = 'Rotating…';
+  } else if (phase === 'aiThinking') {
+    msg.innerHTML = `AI (<span class="o-color">O</span>) is thinking…`;
+  } else if (phase === 'aiRotating') {
+    msg.innerHTML = `AI (<span class="o-color">O</span>) is rotating…`;
+  }
+}
+
+// ---------- Sticker → global index ----------
+
+const tmpVec = new THREE.Vector3();
+const tmpQuat = new THREE.Quaternion();
+function getStickerGlobalIdx(stickerMesh) {
+  const cubie = stickerMesh.parent;
+  const cubiePos = [
+    Math.round(cubie.position.x / SPACING),
+    Math.round(cubie.position.y / SPACING),
+    Math.round(cubie.position.z / SPACING),
+  ];
+  const ln = stickerMesh.userData.localNormal;
+  tmpVec.set(ln[0], ln[1], ln[2]).applyQuaternion(cubie.getWorldQuaternion(tmpQuat));
+  const worldNormal = [Math.round(tmpVec.x), Math.round(tmpVec.y), Math.round(tmpVec.z)];
+  return STICKER_LOOKUP.get(key(cubiePos, worldNormal));
+}
+function findStickerMeshByIdx(idx) {
+  for (const sm of allStickerMeshes) if (getStickerGlobalIdx(sm) === idx) return sm;
+  return null;
+}
+
+// ---------- Click vs drag ----------
+
+const raycaster = new THREE.Raycaster();
+const mouse = new THREE.Vector2();
+let pointerDown = null;
+const DRAG_THRESHOLD = 6;
+
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  pointerDown = { x: e.clientX, y: e.clientY };
+});
+renderer.domElement.addEventListener('pointerup', (e) => {
+  if (!pointerDown) return;
+  const dx = e.clientX - pointerDown.x;
+  const dy = e.clientY - pointerDown.y;
+  const moved = Math.hypot(dx, dy);
+  pointerDown = null;
+  if (moved > DRAG_THRESHOLD) return;
+  if (phase !== 'mark') return;
+
+  const rect = renderer.domElement.getBoundingClientRect();
+  mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(mouse, camera);
+  const hits = raycaster.intersectObjects(allStickerMeshes, false);
+  if (hits.length === 0) return;
+  const stickerMesh = hits[0].object;
+  const idx = getStickerGlobalIdx(stickerMesh);
+  if (idx === undefined || marks[idx] !== null) return;
+
+  marks[idx] = currentPlayer;
+  stickerMesh.add(currentPlayer === 'X' ? makeXMark() : makeOMark());
+  phase = 'rotate';
+  setMoveButtonsEnabled(true);
+  updateStatus();
+});
+
+// ---------- Move + animation ----------
+
+function tween(from, to, duration, update) {
+  return new Promise(resolve => {
+    const start = performance.now();
+    function frame(now) {
+      const t = Math.min(1, (now - start) / duration);
+      const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      update(from + (to - from) * eased);
+      if (t < 1) requestAnimationFrame(frame);
+      else resolve();
+    }
+    requestAnimationFrame(frame);
+  });
+}
+
+function snapQuaternion(q) {
+  const m = new THREE.Matrix4().makeRotationFromQuaternion(q);
+  for (let i = 0; i < 16; i++) m.elements[i] = Math.round(m.elements[i]);
+  q.setFromRotationMatrix(m);
+}
+
+async function performMove(name) {
+  const move = MOVES[name];
+  const perm = PERMS[name];
+  const axisIdx = move.axis === 'x' ? 0 : move.axis === 'y' ? 1 : 2;
+  const layerCubies = cubies.filter(c => {
+    const p = [c.mesh.position.x, c.mesh.position.y, c.mesh.position.z];
+    return Math.round(p[axisIdx] / SPACING) === move.layer;
+  });
+  const tempGroup = new THREE.Group();
+  scene.add(tempGroup);
+  for (const c of layerCubies) tempGroup.attach(c.mesh);
+
+  await tween(0, move.angle, 320, (t) => {
+    tempGroup.rotation[move.axis] = t;
+  });
+
+  for (const c of layerCubies) {
+    cubieGroup.attach(c.mesh);
+    c.mesh.position.x = Math.round(c.mesh.position.x / SPACING) * SPACING;
+    c.mesh.position.y = Math.round(c.mesh.position.y / SPACING) * SPACING;
+    c.mesh.position.z = Math.round(c.mesh.position.z / SPACING) * SPACING;
+    snapQuaternion(c.mesh.quaternion);
+  }
+  scene.remove(tempGroup);
+  marks = applyPerm(marks, perm);
+}
+
+async function onMoveClick(name) {
+  if (phase !== 'rotate' || currentPlayer !== 'X') return;
+  const myGameId = gameId;
+  phase = 'animating';
+  setMoveButtonsEnabled(false);
+  orbit.enabled = false;
+  updateStatus();
+
+  await performMove(name);
+
+  if (myGameId !== gameId) return;
+  orbit.enabled = true;
+
+  if (declareIfGameOver(myGameId)) return;
+
+  currentPlayer = 'O';
+  await aiTurn(myGameId);
+}
+
+function declareIfGameOver(myGameId) {
+  const winner = checkWin(marks, currentPlayer);
+  if (winner) {
+    phase = 'gameover';
+    for (const idx of winner) {
+      const sm = findStickerMeshByIdx(idx);
+      if (sm) sm.add(makeWinHighlight());
+    }
+    document.getElementById('msg').innerHTML = currentPlayer === 'X'
+      ? `You win! (<span class="x-color">X</span>)`
+      : `AI wins! (<span class="o-color">O</span>)`;
+    return true;
+  }
+  if (marks.every(m => m !== null)) {
+    phase = 'gameover';
+    document.getElementById('msg').textContent = 'Draw — board is full';
+    return true;
+  }
+  return false;
+}
+
+async function aiTurn(myGameId) {
+  phase = 'aiThinking';
+  setMoveButtonsEnabled(false);
+  updateStatus();
+  await new Promise(r => setTimeout(r, 70));
+  if (myGameId !== gameId) return;
+
+  const decision = chooseAIMove();
+  if (myGameId !== gameId) return;
+
+  const stickerMesh = findStickerMeshByIdx(decision.idx);
+  if (stickerMesh) {
+    marks[decision.idx] = 'O';
+    stickerMesh.add(makeOMark());
+  }
+
+  phase = 'aiRotating';
+  updateStatus();
+  await new Promise(r => setTimeout(r, 550));
+  if (myGameId !== gameId) return;
+
+  phase = 'animating';
+  orbit.enabled = false;
+  await performMove(decision.move);
+  if (myGameId !== gameId) return;
+  orbit.enabled = true;
+
+  if (declareIfGameOver(myGameId)) return;
+
+  currentPlayer = 'X';
+  phase = 'mark';
+  updateStatus();
+}
+
+function newGame() {
+  gameId++;
+  marks.fill(null);
+  for (const sm of allStickerMeshes) {
+    while (sm.children.length > 0) sm.remove(sm.children[0]);
+  }
+  for (const c of cubies) {
+    cubieGroup.attach(c.mesh);
+    c.mesh.position.set(c.originalPos[0] * SPACING, c.originalPos[1] * SPACING, c.originalPos[2] * SPACING);
+    c.mesh.quaternion.set(0, 0, 0, 1);
+  }
+  currentPlayer = 'X';
+  phase = 'mark';
+  setMoveButtonsEnabled(false);
+  orbit.enabled = true;
+  updateStatus();
+}
+
+// ---------- Resize + render loop ----------
+
+function resize() {
+  const w = wrap.clientWidth;
+  const h = wrap.clientHeight;
+  if (w === 0 || h === 0) return;
+  renderer.setSize(w, h, false);
+  const aspect = w / h;
+  camera.aspect = aspect;
+  const fovRad = camera.fov * Math.PI / 180;
+  const fitDim = Math.min(aspect, 1);
+  const dist = CUBE_BOUND_RADIUS / (Math.tan(fovRad / 2) * fitDim);
+  const dir = camera.position.clone();
+  if (dir.lengthSq() < 1e-6) dir.set(5.4, 5.0, 6.8);
+  dir.normalize().multiplyScalar(dist);
+  camera.position.copy(dir);
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+
+function animate() {
+  requestAnimationFrame(animate);
+  orbit.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+updateStatus();
+</script>
+</body>
+</html>

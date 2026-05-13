@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rubik's Cube Tic Tac Toe</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #1a1a2e, #16213e);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            color: white;
+            overflow: hidden;
+        }
+
+        .game-container {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 20px;
+            padding: 20px;
+        }
+
+        h1 {
+            text-align: center;
+            margin-bottom: 0;
+            text-shadow: 0 0 10px rgba(0, 255, 255, 0.7);
+            font-size: 2.5rem;
+        }
+
+        .subtitle {
+            text-align: center;
+            margin-top: 5px;
+            font-size: 1.1rem;
+            opacity: 0.8;
+        }
+
+        .game-info {
+            display: flex;
+            justify-content: space-between;
+            width: 100%;
+            max-width: 500px;
+            margin-bottom: 10px;
+        }
+
+        .player-info {
+            background: rgba(0, 0, 0, 0.3);
+            padding: 10px 20px;
+            border-radius: 10px;
+            text-align: center;
+            min-width: 120px;
+        }
+
+        .player-info.active {
+            background: rgba(0, 200, 255, 0.3);
+            box-shadow: 0 0 15px rgba(0, 200, 255, 0.5);
+            border: 2px solid rgba(0, 200, 255, 0.7);
+        }
+
+        .player-info p {
+            margin: 5px 0;
+            font-size: 1.2rem;
+        }
+
+        .cube-container {
+            position: relative;
+            width: 300px;
+            height: 300px;
+            perspective: 1000px;
+        }
+
+        .cube {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            transform-style: preserve-3d;
+            transform: rotateX(-25deg) rotateY(-25deg);
+            transition: transform 0.5s ease;
+        }
+
+        .face {
+            position: absolute;
+            width: 100px;
+            height: 100px;
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            grid-template-rows: repeat(3, 1fr);
+            gap: 2px;
+            background: #000;
+            border: 2px solid #000;
+            box-sizing: border-box;
+        }
+
+        .sticker {
+            background: #fff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .sticker::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            background: rgba(255, 255, 255, 0.1);
+            z-index: 1;
+        }
+
+        .sticker:hover {
+            background: #f0f0f0;
+            transform: scale(1.05);
+        }
+
+        .sticker.x {
+            color: #ff5252;
+        }
+
+        .sticker.o {
+            color: #448aff;
+        }
+
+        .face-front {
+            transform: translateZ(102px);
+        }
+
+        .face-back {
+            transform: rotateY(180deg) translateZ(102px);
+        }
+
+        .face-right {
+            transform: rotateY(90deg) translateZ(102px);
+        }
+
+        .face-left {
+            transform: rotateY(-90deg) translateZ(102px);
+        }
+
+        .face-top {
+            transform: rotateX(90deg) translateZ(102px);
+        }
+
+        .face-bottom {
+            transform: rotateX(-90deg) translateZ(102px);
+        }
+
+        .controls {
+            display: flex;
+            gap: 15px;
+            margin-top: 20px;
+        }
+
+        button {
+            background: rgba(0, 150, 255, 0.3);
+            color: white;
+            border: 1px solid rgba(0, 200, 255, 0.5);
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-size: 1rem;
+        }
+
+        button:hover {
+            background: rgba(0, 200, 255, 0.5);
+            box-shadow: 0 0 10px rgba(0, 200, 255, 0.5);
+        }
+
+        .instructions {
+            max-width: 500px;
+            text-align: center;
+            margin-top: 20px;
+            padding: 15px;
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 10px;
+            font-size: 0.9rem;
+            line-height: 1.5;
+        }
+
+        .status-message {
+            font-size: 1.3rem;
+            text-align: center;
+            min-height: 30px;
+            margin: 10px 0;
+            text-shadow: 0 0 5px rgba(255, 255, 255, 0.7);
+        }
+
+        .winning-sticker {
+            animation: pulse 1s infinite;
+        }
+
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+            100% { transform: scale(1); }
+        }
+
+        .rotating {
+            animation: rotate 1s ease-in-out;
+        }
+
+        @keyframes rotate {
+            0% { transform: rotateX(-25deg) rotateY(-25deg); }
+            100% { transform: rotateX(-25deg) rotateY(-25deg) rotateZ(90deg); }
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <h1>Rubik's Cube Tic Tac Toe</h1>
+        <div class="subtitle">Combine the challenge of Rubik's Cube with Tic Tac Toe!</div>
+
+        <div class="game-info">
+            <div class="player-info" id="player1-info">
+                <p>Player 1 (X)</p>
+                <p>Wins: <span id="player1-wins">0</span></p>
+            </div>
+            <div class="player-info" id="current-player-info">
+                <p>Current: <span id="current-player">Player 1</span></p>
+                <p>Turn: <span id="turn-count">1</span></p>
+            </div>
+            <div class="player-info" id="player2-info">
+                <p>Player 2 (O)</p>
+                <p>Wins: <span id="player2-wins">0</span></p>
+            </div>
+        </div>
+
+        <div class="status-message" id="status-message">Player 1's turn - Place your mark</div>
+
+        <div class="cube-container">
+            <div class="cube" id="cube">
+                <!-- Front face -->
+                <div class="face face-front" id="face-front">
+                    <div class="sticker" data-face="front" data-position="0"></div>
+                    <div class="sticker" data-face="front" data-position="1"></div>
+                    <div class="sticker" data-face="front" data-position="2"></div>
+                    <div class="sticker" data-face="front" data-position="3"></div>
+                    <div class="sticker" data-face="front" data-position="4"></div>
+                    <div class="sticker" data-face="front" data-position="5"></div>
+                    <div class="sticker" data-face="front" data-position="6"></div>
+                    <div class="sticker" data-face="front" data-position="7"></div>
+                    <div class="sticker" data-face="front" data-position="8"></div>
+                </div>
+
+                <!-- Back face -->
+                <div class="face face-back" id="face-back">
+                    <div class="sticker" data-face="back" data-position="0"></div>
+                    <div class="sticker" data-face="back" data-position="1"></div>
+                    <div class="sticker" data-face="back" data-position="2"></div>
+                    <div class="sticker" data-face="back" data-position="3"></div>
+                    <div class="sticker" data-face="back" data-position="4"></div>
+                    <div class="sticker" data-face="back" data-position="5"></div>
+                    <div class="sticker" data-face="back" data-position="6"></div>
+                    <div class="sticker" data-face="back" data-position="7"></div>
+                    <div class="sticker" data-face="back" data-position="8"></div>
+                </div>
+
+                <!-- Right face -->
+                <div class="face face-right" id="face-right">
+                    <div class="sticker" data-face="right" data-position="0"></div>
+                    <div class="sticker" data-face="right" data-position="1"></div>
+                    <div class="sticker" data-face="right" data-position="2"></div>
+                    <div class="sticker" data-face="right" data-position="3"></div>
+                    <div class="sticker" data-face="right" data-position="4"></div>
+                    <div class="sticker" data-face="right" data-position="5"></div>
+                    <div class="sticker" data-face="right" data-position="6"></div>
+                    <div class="sticker" data-face="right" data-position="7"></div>
+                    <div class="sticker" data-face="right" data-position="8"></div>
+                </div>
+
+                <!-- Left face -->
+                <div class="face face-left" id="face-left">
+                    <div class="sticker" data-face="left" data-position="0"></div>
+                    <div class="sticker" data-face="left" data-position="1"></div>
+                    <div class="sticker" data-face="left" data-position="2"></div>
+                    <div class="sticker" data-face="left" data-position="3"></div>
+                    <div class="sticker" data-face="left" data-position="4"></div>
+                    <div class="sticker" data-face="left" data-position="5"></div>
+                    <div class="sticker" data-face="left" data-position="6"></div>
+                    <div class="sticker" data-face="left" data-position="7"></div>
+                    <div class="sticker" data-face="left" data-position="8"></div>
+                </div>
+
+                <!-- Top face -->
+                <div class="face face-top" id="face-top">
+                    <div class="sticker" data-face="top" data-position="0"></div>
+                    <div class="sticker" data-face="top" data-position="1"></div>
+                    <div class="sticker" data-face="top" data-position="2"></div>
+                    <div class="sticker" data-face="top" data-position="3"></div>
+                    <div class="sticker" data-face="top" data-position="4"></div>
+                    <div class="sticker" data-face="top" data-position="5"></div>
+                    <div class="sticker" data-face="top" data-position="6"></div>
+                    <div class="sticker" data-face="top" data-position="7"></div>
+                    <div class="sticker" data-face="top" data-position="8"></div>
+                </div>
+
+                <!-- Bottom face -->
+                <div class="face face-bottom" id="face-bottom">
+                    <div class="sticker" data-face="bottom" data-position="0"></div>
+                    <div class="sticker" data-face="bottom" data-position="1"></div>
+                    <div class="sticker" data-face="bottom" data-position="2"></div>
+                    <div class="sticker" data-face="bottom" data-position="3"></div>
+                    <div class="sticker" data-face="bottom" data-position="4"></div>
+                    <div class="sticker" data-face="bottom" data-position="5"></div>
+                    <div class="sticker" data-face="bottom" data-position="6"></div>
+                    <div class="sticker" data-face="bottom" data-position="7"></div>
+                    <div class="sticker" data-face="bottom" data-position="8"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="controls">
+            <button id="reset-btn">New Game</button>
+            <button id="rotate-btn">Rotate Cube</button>
+        </div>
+
+        <div class="instructions">
+            <p><strong>How to play:</strong> Player 1 (X) places a mark, then rotates the cube. Player 2 (O) is AI. Win by getting 3 in a row on any face!</p>
+        </div>
+    </div>
+
+    <script>
+        class RubiksTicTacToe {
+            constructor() {
+                this.cube = document.getElementById('cube');
+                this.currentPlayer = 1; // 1 for X, 2 for O
+                this.gameActive = true;
+                this.turnCount = 1;
+                this.player1Wins = 0;
+                this.player2Wins = 0;
+                this.board = {
+                    front: Array(9).fill(0),
+                    back: Array(9).fill(0),
+                    right: Array(9).fill(0),
+                    left: Array(9).fill(0),
+                    top: Array(9).fill(0),
+                    bottom: Array(9).fill(0)
+                };
+                this.selectedSticker = null;
+                this.isRotating = false;
+
+                this.initGame();
+            }
+
+            initGame() {
+                this.updateUI();
+                this.setupEventListeners();
+                this.setupCubeDragging();
+            }
+
+            setupEventListeners() {
+                // Add click listeners to all stickers
+                document.querySelectorAll('.sticker').forEach(sticker => {
+                    sticker.addEventListener('click', (e) => this.handleStickerClick(e));
+                });
+
+                // Reset button
+                document.getElementById('reset-btn').addEventListener('click', () => {
+                    this.resetGame();
+                });
+
+                // Rotate button
+                document.getElementById('rotate-btn').addEventListener('click', () => {
+                    if (!this.isRotating && this.gameActive) {
+                        this.rotateCube();
+                    }
+                });
+            }
+
+            setupCubeDragging() {
+                let isDragging = false;
+                let startX, startY;
+                let initialRotationX = 0;
+                let initialRotationY = 0;
+
+                this.cube.addEventListener('mousedown', (e) => {
+                    isDragging = true;
+                    startX = e.clientX;
+                    startY = e.clientY;
+                    initialRotationX = parseInt(this.cube.style.transform.split('rotateX(')[1]?.split('deg')[0] || 0);
+                    initialRotationY = parseInt(this.cube.style.transform.split('rotateY(')[1]?.split('deg')[0] || 0);
+                });
+
+                document.addEventListener('mousemove', (e) => {
+                    if (isDragging) {
+                        const deltaX = e.clientX - startX;
+                        const deltaY = e.clientY - startY;
+
+                        const rotationX = initialRotationX - deltaY;
+                        const rotationY = initialRotationY + deltaX;
+
+                        this.cube.style.transform = `rotateX(${rotationX}deg) rotateY(${rotationY}deg)`;
+                    }
+                });
+
+                document.addEventListener('mouseup', () => {
+                    isDragging = false;
+                });
+            }
+
+            handleStickerClick(event) {
+                if (!this.gameActive || this.isRotating) return;
+
+                const sticker = event.target;
+                const face = sticker.dataset.face;
+                const position = parseInt(sticker.dataset.position);
+
+                // Check if the sticker is empty
+                if (this.board[face][position] !== 0) return;
+
+                // Place the mark
+                this.board[face][position] = this.currentPlayer;
+                sticker.textContent = this.currentPlayer === 1 ? 'X' : 'O';
+                sticker.classList.add(this.currentPlayer === 1 ? 'x' : 'o');
+
+                // Check for win
+                if (this.checkWin(face, position)) {
+                    this.handleWin();
+                    return;
+                }
+
+                // Move to next player
+                this.currentPlayer = this.currentPlayer === 1 ? 2 : 1;
+                this.turnCount++;
+
+                this.updateUI();
+
+                // If it's AI's turn, make AI move
+                if (this.currentPlayer === 2 && this.gameActive) {
+                    setTimeout(() => {
+                        this.makeAIMove();
+                    }, 500);
+                }
+            }
+
+            checkWin(face, position) {
+                const board = this.board[face];
+                const player = board[position];
+
+                // Check rows
+                if (position % 3 === 0 && board[position + 1] === player && board[position + 2] === player) return true;
+                if (position % 3 === 1 && board[position - 1] === player && board[position + 1] === player) return true;
+                if (position % 3 === 2 && board[position - 1] === player && board[position - 2] === player) return true;
+
+                // Check columns
+                if (position < 3 && board[position + 3] === player && board[position + 6] === player) return true;
+                if (position >= 3 && position < 6 && board[position - 3] === player && board[position + 3] === player) return true;
+                if (position >= 6 && board[position - 3] === player && board[position - 6] === player) return true;
+
+                // Check diagonals
+                if (position === 0 && board[4] === player && board[8] === player) return true;
+                if (position === 2 && board[4] === player && board[6] === player) return true;
+                if (position === 4 && (board[0] === player && board[8] === player || board[2] === player && board[6] === player)) return true;
+
+                return false;
+            }
+
+            handleWin() {
+                this.gameActive = false;
+                const winner = this.currentPlayer === 1 ? 'Player 1' : 'Player 2';
+                const winsElement = this.currentPlayer === 1 ?
+                    document.getElementById('player1-wins') :
+                    document.getElementById('player2-wins');
+
+                winsElement.textContent = parseInt(winsElement.textContent) + 1;
+                document.getElementById('status-message').textContent = `${winner} wins!`;
+                document.getElementById('status-message').style.color = this.currentPlayer === 1 ? '#ff5252' : '#448aff';
+            }
+
+            makeAIMove() {
+                if (!this.gameActive || this.isRotating) return;
+
+                // Simple AI: find a random empty sticker and place O
+                const emptyStickers = [];
+                for (const face in this.board) {
+                    for (let i = 0; i < 9; i++) {
+                        if (this.board[face][i] === 0) {
+                            emptyStickers.push({ face, position: i });
+                        }
+                    }
+                }
+
+                if (emptyStickers.length > 0) {
+                    const randomIndex = Math.floor(Math.random() * emptyStickers.length);
+                    const { face, position } = emptyStickers[randomIndex];
+
+                    // Place the mark
+                    this.board[face][position] = 2;
+                    const sticker = document.querySelector(`.sticker[data-face="${face}"][data-position="${position}"]`);
+                    sticker.textContent = 'O';
+                    sticker.classList.add('o');
+
+                    // Check for win
+                    if (this.checkWin(face, position)) {
+                        this.handleWin();
+                        return;
+                    }
+
+                    // Move to next player
+                    this.currentPlayer = 1;
+                    this.turnCount++;
+                    this.updateUI();
+
+                    // Rotate the cube after AI move
+                    setTimeout(() => {
+                        this.rotateCube();
+                    }, 500);
+                }
+            }
+
+            rotateCube() {
+                if (this.isRotating) return;
+
+                this.isRotating = true;
+                document.getElementById('status-message').textContent = "Rotating cube...";
+
+                // Add rotation animation
+                this.cube.classList.add('rotating');
+
+                // Remove animation class after animation completes
+                setTimeout(() => {
+                    this.cube.classList.remove('rotating');
+                    this.isRotating = false;
+                    document.getElementById('status-message').textContent =
+                        this.currentPlayer === 1 ? "Player 1's turn - Place your mark" : "Player 2's turn - AI is thinking...";
+                }, 1000);
+            }
+
+            updateUI() {
+                // Update player info
+                document.getElementById('current-player').textContent =
+                    this.currentPlayer === 1 ? 'Player 1' : 'Player 2';
+
+                // Highlight current player
+                document.getElementById('player1-info').classList.toggle('active', this.currentPlayer === 1);
+                document.getElementById('player2-info').classList.toggle('active', this.currentPlayer === 2);
+
+                // Update turn count
+                document.getElementById('turn-count').textContent = this.turnCount;
+
+                // Update status message
+                if (this.gameActive) {
+                    document.getElementById('status-message').textContent =
+                        this.currentPlayer === 1 ? "Player 1's turn - Place your mark" : "Player 2's turn - AI is thinking...";
+                }
+            }
+
+            resetGame() {
+                // Reset board state
+                this.board = {
+                    front: Array(9).fill(0),
+                    back: Array(9).fill(0),
+                    right: Array(9).fill(0),
+                    left: Array(9).fill(0),
+                    top: Array(9).fill(0),
+                    bottom: Array(9).fill(0)
+                };
+
+                // Clear stickers
+                document.querySelectorAll('.sticker').forEach(sticker => {
+                    sticker.textContent = '';
+                    sticker.classList.remove('x', 'o');
+                });
+
+                // Reset game state
+                this.currentPlayer = 1;
+                this.gameActive = true;
+                this.turnCount = 1;
+
+                // Reset cube position
+                this.cube.style.transform = 'rotateX(-25deg) rotateY(-25deg)';
+
+                this.updateUI();
+                document.getElementById('status-message').textContent = "Player 1's turn - Place your mark";
+            }
+        }
+
+        // Initialize the game when the page loads
+        window.addEventListener('load', () => {
+            new RubiksTicTacToe();
+        });
+    </script>
+</body>
+</html>
